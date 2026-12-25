@@ -66,12 +66,12 @@ class APBSPI(address: Seq[AddressSet])(implicit p: Parameters) extends LazyModul
 
     val state   = RegInit(s_idle)
     val penable = RegInit(false.B)
-    val ctrl    = "b1_1_0_1_0_0_0_1000000".U
+    val ctrl    = "b1_1_0_1_0_0_0_1000000".U // IE=1, GO=0
     val go      = 8
 
-    flash_xip_in.psel    := state =/= s_idle
+    flash_xip_in.psel    := state =/= s_idle && state =/= s_wait
     flash_xip_in.penable := penable
-    flash_xip_in.pwrite  := state =/= s_idle && state =/= s_wait && state =/= s_rx
+    flash_xip_in.pwrite  := flash_xip_in.psel && state =/= s_rx
     flash_xip_in.pstrb   := Mux(flash_xip_in.pwrite, "b1111".U, 0.U)
     val fire = flash_xip_in.psel && flash_xip_in.penable && mspi.io.in.pready
     penable := flash_xip_in.psel && !fire
@@ -92,7 +92,7 @@ class APBSPI(address: Seq[AddressSet])(implicit p: Parameters) extends LazyModul
       }
       is(s_ctrl) {
         flash_xip_in.paddr  := "h10".U
-        flash_xip_in.pwdata := "b1_1_0_1_0_0_0_1000000".U
+        flash_xip_in.pwdata := ctrl
         state := Mux(fire, s_divider, s_ctrl)
       }
       is(s_divider) {
@@ -107,12 +107,11 @@ class APBSPI(address: Seq[AddressSet])(implicit p: Parameters) extends LazyModul
       }
       is(s_start) {
         flash_xip_in.paddr  := "h10".U
-        flash_xip_in.pwdata := "b1_1_0_1_0_1_0_1000000".U
+        flash_xip_in.pwdata := ctrl | (1.U << go)
         state := Mux(fire, s_wait, s_start)
       }
       is(s_wait) {
-        flash_xip_in.paddr := "h10".U
-        state := Mux(fire && !mspi.io.in.prdata(go), s_rx, s_wait)
+        state := Mux(mspi.io.spi_irq_out, s_rx, s_wait)
       }
       is(s_rx) {
         flash_xip_in.paddr := "h00".U
