@@ -1,3 +1,5 @@
+// Currently assume CL=2 BL=2 
+
 module sdram(
   input        clk,
   input        cke,
@@ -17,10 +19,11 @@ module sdram(
   localparam CMD_READ   = 4'b0101;
   localparam CMD_WRITE  = 4'b0100;
   localparam CL = 2;
+  localparam BL = 2;
 
-  typedef enum [1:0] { s_idle, s_wait, s_read, s_write } state_t;
+  typedef enum [1:0] { s_idle, s_read, s_write } state_t;
   state_t state;
-  reg        counter;
+  reg [1:0]  counter;
   reg [12:0] active_row_q [0:3];
   reg [1:0]  bank_q;
   reg [8:0]  col_q;
@@ -44,41 +47,46 @@ module sdram(
     else begin
       case (state)
         s_idle: case (cmd)
-          CMD_READ:  state <= s_wait;
+          CMD_READ:  state <= s_read;
           CMD_WRITE: state <= s_write;
           default:   state <= s_idle;
         endcase
-        s_wait:  if (counter == 1) state <= s_read;
-        s_read:  state <= s_idle;
+        s_read:  if (counter == CL + BL - 1) state <= s_idle;
         s_write: state <= s_idle;
+        default: state <= s_idle;
       endcase
     end
   end
 
   always @(posedge clk) begin
-    if (!cke || state != s_wait || counter == 1) counter <= '0;
-    else counter <= counter + 1'b1;
+    if (!cke) counter <= '0;
+    else if (state == s_idle && cmd == CMD_READ) counter <= counter + 1'b1;
+    else if (state == s_read && counter < CL + BL - 1) counter <= counter + 1'b1;
+    else counter <= '0;
   end
 
-  // Values before each rising edge, except DQ shown after the edge.
   // CLK      T0      T1      T2      T3      T4
   // CMD      READ    NOP     NOP     NOP     NOP
-  // state    s_idle  s_wait  s_wait  s_read  s_idle
-  // counter  0       0       1       0       0
+  // state    s_idle  s_read  s_read  s_read  s_idle
+  // counter  0       1       2       3       0
   // DQ       Z       Z       D0      D1      Z
   always @(posedge clk) begin
-    if (cke) begin
-      if (state == s_wait && counter == 1) dout <= sdram_read(addr_q);
-      else if (state == s_read) dout <= sdram_read(addr_q + 32'd2);
+    if (cke && state == s_read) begin
+      if (counter == CL) dout <= sdram_read(addr_q);
+      else if (counter == CL + 1) dout <= sdram_read(addr_q + 32'd2);
     end
   end
 
   always @(posedge clk) begin
     if (!cke) douten <= 1'b0;
-    else if ((state == s_wait && counter == 1) || state == s_read) douten <= 1'b1;
+    else if (state == s_read && counter >= CL) douten <= 1'b1;
     else douten <= 1'b0;
   end
 
+  // CLK        T0      T1      T2
+  // CMD        WRITE   NOP     NOP
+  // state      s_idle s_write  s_idle
+  // DQ         D0      D1      Z
   always @(posedge clk) begin
     if (cke && state == s_idle && cmd == CMD_WRITE)  sdram_write(addr, dq, {6'b0, dqm});
     else if (cke && state == s_write)                sdram_write(addr_q + 32'd2, dq, {6'b0, dqm});
