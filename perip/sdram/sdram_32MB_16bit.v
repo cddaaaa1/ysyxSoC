@@ -1,6 +1,10 @@
 // support  CL=2 BL=1 or 2.
 
-module sdram(
+module sdram_32MB_16bit #(
+  parameter bit WIDE    = 1'b0,
+  parameter bit CHIP_ID = 1'b0,
+  parameter bit RANK_ID = 1'b0
+) (
   input        clk,
   input        cke,
   input        cs,
@@ -32,11 +36,23 @@ module sdram(
   reg [15:0] dout;
   reg        douten;
 
-  wire [3:0]  cmd       = {cs, ras, cas, we};
-  wire [31:0] addr      = {7'b0, active_row_q[ba],     ba,     a[8:0], 1'b0};
-  wire [31:0] addr_q    = {7'b0, active_row_q[bank_q], bank_q, col_q,  1'b0};
+  wire [3:0] cmd = {cs, ras, cas, we};
+  reg [31:0] addr, addr_q;
 
-  wire [2:0] read_beat = (counter >= CL) ? counter - CL : 3'd0;
+  always @(*) begin
+    if (WIDE) begin
+      addr   = {5'b0, RANK_ID, active_row_q[ba],     ba,     a[8:0], CHIP_ID, 1'b0};
+      addr_q = {5'b0, RANK_ID, active_row_q[bank_q], bank_q, col_q,  CHIP_ID, 1'b0};
+    end else begin
+      addr   = {7'b0, active_row_q[ba],     ba,     a[8:0], 1'b0};
+      addr_q = {7'b0, active_row_q[bank_q], bank_q, col_q,  1'b0};
+    end
+
+    if (state == s_write || (state == s_read && counter > CL)) begin
+      if (WIDE) addr_q[2] = ~col_q[0];
+      else      addr_q[1] = ~col_q[0];
+    end
+  end
 
   always @(posedge clk) begin
     if (cke && cmd == CMD_LOAD_MODE) mode_reg <= a;
@@ -53,7 +69,7 @@ module sdram(
       case (state)
         s_idle: case (cmd)
           CMD_READ:  state <= s_read;
-          CMD_WRITE: state <= (BL == 1) ? s_idle : s_write;
+          CMD_WRITE: if (BL == 2) state <= s_write;
           default:   state <= s_idle;
         endcase
         s_read:  if (counter == CL + BL - 1) state <= s_idle;
@@ -78,7 +94,7 @@ module sdram(
   // counter  0       1       2       3       0
   // DQ       Z       Z       D0      D1      Z
   always @(posedge clk) begin
-    if (cke && state == s_read && counter >= CL) dout <= sdram_read(addr_q + read_beat * 2);
+    if (cke && state == s_read && counter >= CL) dout <= sdram_read(addr_q);
   end
 
   // BL=2
@@ -89,7 +105,7 @@ module sdram(
   // DQ         D0      D1      Z
   always @(posedge clk) begin
     if (cke && state == s_idle && cmd == CMD_WRITE) sdram_write(addr, dq, {6'b0, dqm});
-    else if (cke && state == s_write)               sdram_write(addr_q + counter * 2, dq, {6'b0, dqm});
+    else if (cke && state == s_write)               sdram_write(addr_q, dq, {6'b0, dqm});
   end
 
   always @(posedge clk) begin
