@@ -81,7 +81,7 @@ module flash (
 
 endmodule
 
-import "DPI-C" function void flash_read(input int addr, output int data);
+import "DPI-C" function int unsigned flash_read(input int unsigned addr);
 
 module flash_cmd(
   input             clock,
@@ -92,7 +92,7 @@ module flash_cmd(
 );
   always@(posedge clock) begin
     if (valid)
-      if (cmd == 8'h03) flash_read(addr, data);
+      if (cmd == 8'h03) data <= flash_read(addr);
       else begin
         $fwrite(32'h80000002, "Assertion failed: Unsupport command `%xh`, only support `03h` read command\n", cmd);
         $fatal;

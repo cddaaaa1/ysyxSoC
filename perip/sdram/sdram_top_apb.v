@@ -49,7 +49,7 @@ module sdram_top_apb (
     .SDRAM_MHZ(100),
     .SDRAM_ADDR_W(24),
     .SDRAM_COL_W(9),
-    .SDRAM_READ_LATENCY(2)
+    .SDRAM_READ_LATENCY(3)  // CL=2 plus the input sampling stage
   ) u_sdram_ctrl(
     .clk_i(clock),
     .rst_i(reset),

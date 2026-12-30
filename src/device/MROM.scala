@@ -20,9 +20,9 @@ class MROMHelper extends BlackBox with HasBlackBoxInline {
       |  input ren,
       |  output reg [31:0] rdata
       |);
-      |import "DPI-C" function void mrom_read(input int raddr, output int rdata);
+      |import "DPI-C" function int unsigned mrom_read(input int unsigned addr);
       |always @(*) begin
-      |  if (ren) mrom_read(raddr, rdata);
+      |  if (ren) rdata = mrom_read(raddr);
       |  else rdata = 0;
       |end
       |endmodule

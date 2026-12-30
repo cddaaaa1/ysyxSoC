@@ -3,8 +3,8 @@ module psram(
   input ce_n,
   inout [3:0] dio
 );
-  import "DPI-C" function void psram_read(input int addr, output int unsigned data);
-  import "DPI-C" function void psram_write(input int addr, input byte unsigned data);
+  import "DPI-C" function int unsigned psram_read(input int unsigned addr);
+  import "DPI-C" function void psram_write(input int unsigned addr, input byte unsigned data);
 
   localparam [7:0] CMD_READ = 8'heb, CMD_WRITE = 8'h38;
   typedef enum [2:0] { cmd_t, addr_t, dummy_t, read_t, write_t, done_t } state_t;
@@ -22,7 +22,7 @@ module psram(
   reg [31:0] rdata;
 
   always @(posedge sck) begin
-    if (ren) psram_read({8'b0, addr}, rdata);
+    if (ren) rdata <= psram_read({8'b0, addr});
     if (wen) psram_write({8'b0, addr}, {wdata_hi, dio});
   end
 
