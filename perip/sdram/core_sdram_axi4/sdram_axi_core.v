@@ -175,10 +175,9 @@ reg  [STATE_W-1:0]     delay_state_q;
 // Address bits
 wire [SDRAM_ROW_W-1:0]  addr_col_w  = {{(SDRAM_ROW_W-SDRAM_COL_W){1'b0}}, ram_addr_w[SDRAM_COL_W+1:2]};
 wire [SDRAM_ROW_W-1:0]  addr_row_w  = ram_addr_w[SDRAM_ADDR_W+1:SDRAM_COL_W+SDRAM_BANK_W+2];
-wire [SDRAM_BANK_W-1:0] addr_bank_w = ram_addr_w[SDRAM_COL_W+SDRAM_BANK_W+1:SDRAM_COL_W+2];
-wire                    addr_rank_w = ram_addr_w[26];
-wire [SDRAM_BANK_W:0]   addr_bank_rank_w = {addr_rank_w, addr_bank_w};
-
+wire                    addr_rank_w = ram_addr_w[SDRAM_ADDR_W+2];
+// Index the four banks in each rank with {rank, bank}.
+wire [SDRAM_BANK_W:0]   addr_bank_w = {addr_rank_w, ram_addr_w[SDRAM_COL_W+SDRAM_BANK_W+1:SDRAM_COL_W+2]};
 
 //-----------------------------------------------------------------
 // SDRAM State Machine
@@ -219,7 +218,7 @@ begin
         else if (ram_req_w)
         begin
             // Open row hit
-            if (row_open_q[addr_bank_rank_w] && addr_row_w == active_row_q[addr_bank_rank_w])
+            if (row_open_q[addr_bank_w] && addr_row_w == active_row_q[addr_bank_w])
             begin
                 if (!ram_rd_w)
                     next_state_r = STATE_WRITE0;
@@ -227,7 +226,7 @@ begin
                     next_state_r = STATE_READ;
             end
             // Row miss, close row, open new row
-            else if (row_open_q[addr_bank_rank_w])
+            else if (row_open_q[addr_bank_w])
             begin
                 next_state_r   = STATE_PRECHARGE;
 
@@ -269,6 +268,14 @@ begin
     STATE_READ_WAIT :
     begin
         next_state_r = STATE_IDLE;
+
+        // Another pending read request (with no refresh pending)
+        if (!refresh_q && ram_req_w && ram_rd_w)
+        begin
+            // Open row hit
+            if (row_open_q[addr_bank_w] && addr_row_w == active_row_q[addr_bank_w])
+                next_state_r = STATE_READ;
+        end
     end
     //-----------------------------------------
     // STATE_WRITE0
@@ -288,7 +295,7 @@ begin
         if (!refresh_q && ram_req_w && (ram_wr_w != 4'b0))
         begin
             // Open row hit
-            if (row_open_q[addr_bank_rank_w] && addr_row_w == active_row_q[addr_bank_rank_w])
+            if (row_open_q[addr_bank_w] && addr_row_w == active_row_q[addr_bank_w])
                 next_state_r = STATE_WRITE0;
         end
     end
@@ -350,6 +357,14 @@ begin
     STATE_READ_WAIT :
     begin
         delay_r = SDRAM_READ_LATENCY;
+
+        // Another pending read request (with no refresh pending)
+        if (!refresh_q && ram_req_w && ram_rd_w)
+        begin
+            // Open row hit
+            if (row_open_q[addr_bank_w] && addr_row_w == active_row_q[addr_bank_w])
+                delay_r = 4'd0;
+        end
     end
     //-----------------------------------------
     // STATE_PRECHARGE
@@ -537,10 +552,10 @@ begin
         // Select a row and activate it
         command_q     <= CMD_ACTIVE;
         addr_q        <= addr_row_w;
-        bank_q        <= addr_bank_rank_w;
+        bank_q        <= addr_bank_w;
 
-        active_row_q[addr_bank_rank_w]  <= addr_row_w;
-        row_open_q[addr_bank_rank_w]    <= 1'b1;
+        active_row_q[addr_bank_w]  <= addr_row_w;
+        row_open_q[addr_bank_w]    <= 1'b1;
     end
     //-----------------------------------------
     // STATE_PRECHARGE
@@ -560,9 +575,9 @@ begin
             // Precharge specific banks
             command_q           <= CMD_PRECHARGE;
             addr_q[ALL_BANKS]   <= 1'b0;
-            bank_q              <= addr_bank_rank_w;
+            bank_q              <= addr_bank_w;
 
-            row_open_q[addr_bank_rank_w] <= 1'b0;
+            row_open_q[addr_bank_w] <= 1'b0;
         end
     end
     //-----------------------------------------
@@ -582,7 +597,7 @@ begin
     begin
         command_q   <= CMD_READ;
         addr_q      <= addr_col_w;
-        bank_q      <= addr_bank_rank_w;
+        bank_q      <= addr_bank_w;
 
         // Disable auto precharge (auto close of row)
         addr_q[AUTO_PRECHARGE]  <= 1'b0;
@@ -597,7 +612,7 @@ begin
     begin
         command_q       <= CMD_WRITE;
         addr_q          <= addr_col_w;
-        bank_q          <= addr_bank_rank_w;
+        bank_q          <= addr_bank_w;
         data_q          <= ram_write_data_w;
 
         // Disable auto precharge (auto close of row)
@@ -632,7 +647,7 @@ else
     rd_q    <= {rd_q[SDRAM_READ_LATENCY:0], (state_q == STATE_READ)};
 
 //-----------------------------------------------------------------
-// Both chips return their halfwords on the same edge.
+// Read data output
 assign ram_read_data_w = sample_data_q;
 
 //-----------------------------------------------------------------

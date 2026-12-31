@@ -37,6 +37,9 @@ module sdram_32MB_16bit #(
   reg        douten;
 
   wire [3:0] cmd = {cs, ras, cas, we};
+  // Accept the next READ while returning the last beat.
+  wire read_accept = cmd == CMD_READ &&
+                     (state == s_idle || (state == s_read && counter == CL + BL - 1));
   reg [31:0] addr, addr_q;
 
   always @(*) begin
@@ -57,7 +60,7 @@ module sdram_32MB_16bit #(
   always @(posedge clk) begin
     if (cke && cmd == CMD_LOAD_MODE) mode_reg <= a;
     if (cke && cmd == CMD_ACTIVE)    active_row_q[ba] <= a;
-    if (cke && state == s_idle && (cmd == CMD_READ || cmd == CMD_WRITE)) begin
+    if (cke && (read_accept || (state == s_idle && cmd == CMD_WRITE))) begin
       bank_q <= ba;
       col_q  <= a[8:0];
     end
@@ -72,7 +75,7 @@ module sdram_32MB_16bit #(
           CMD_WRITE: if (BL == 2) state <= s_write;
           default:   state <= s_idle;
         endcase
-        s_read:  if (counter == CL + BL - 1) state <= s_idle;
+        s_read:  if (counter == CL + BL - 1 && !read_accept) state <= s_idle;
         s_write: state <= s_idle;
         default: state <= s_idle;
       endcase
@@ -81,7 +84,7 @@ module sdram_32MB_16bit #(
 
   always @(posedge clk) begin
     if (!cke) counter <= '0;
-    else if (state == s_idle && cmd == CMD_READ) counter <= 2'd1;
+    else if (read_accept) counter <= 2'd1;
     else if (state == s_idle && cmd == CMD_WRITE && BL == 2) counter <= 2'd1;
     else if (state == s_read && counter < CL + BL - 1) counter <= counter + 1'b1;
     else counter <= '0;
